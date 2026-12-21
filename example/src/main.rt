@@ -1,0 +1,30 @@
+// Copyright 2026 The hkdf-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+#![targets("x86_64-linux")]
+
+use hkdf::Hkdf;
+ghost { from Rattle.hkdf.specs use extract, expand };
+
+/// The proof uses the public contracts alone. The caller can choose any three byte strings.
+#[total]
+pub fn derive(salt: &[u8], ikm: &[u8], info: &[u8]) -> [u8; 42]
+    ensures { result ≡ expand (extract salt.now ikm.now) info.now 42 }
+{
+    let hk = Hkdf::new(Some(salt), ikm);
+    let mut okm = [0u8; 42];
+    let _ = hk.expand(info, &mut okm);
+    okm
+}
+
+#[unconfined]
+fn main() {
+    // Public test inputs from RFC 5869, Appendix A.1.
+    let salt = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+    let info = [240, 241, 242, 243, 244, 245, 246, 247, 248, 249];
+    let bytes = derive(&salt, &[11; 22], &info);
+    for byte in bytes {
+        print!("{:02x}", byte);
+    }
+    println!("");
+}

@@ -1,0 +1,27 @@
+-- Copyright 2026 The hkdf-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+pub mod Rfc
+pub mod Lemmas
+pub from Rfc use *
+
+from Rattle.hmac_sha2.specs use Keyed256, key0
+from Rattle.hmac_sha2.types use sha256_mac-HMAC_SHA256_CTX as Context
+from Rattle.sha256.specs use iv256, sha256
+from RattleOwnership.References use RefValue
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+
+abbrev pub salt_key : Option (RefValue Bytes) → Bytes
+salt_key none = default_salt
+salt_key (some s) = s.now
+
+abbrev pub join : List (RefValue Bytes) → Bytes
+join [] = []
+join (part ∷ rest) = part.now ++ join rest
+
+abbrev pub Holds : Context → Bytes → Bytes → Type 0
+Holds c key text = Keyed256 iv256 (key0 sha256 64 key) text c.md_ctx c.i_ctx c.o_ctx
+
+abbrev pub Ready : Context → Bytes → Type 0
+Ready c prk = Holds c prk []

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-labelledby="title">
+  <title id="title">HKDF with a verified key and three output blocks</title>
+  <rect width="128" height="128" rx="28" fill="#16213a"/>
+  <g stroke-width="6" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path stroke="#4f6fa8" d="M31 25H20V99H31M97 25H108V72"/>
+    <g stroke="#7fa7ff">
+      <circle cx="64" cy="38" r="10"/>
+      <path d="M64 48V65M64 54H72M39 76V65H89V76M64 65V76"/>
+    </g>
+    <path stroke="#5fe3a1" d="m85 101 8 8 18-21"/>
+  </g>
+  <g fill="#7fa7ff">
+    <rect x="31" y="75" width="16" height="12" rx="3"/>
+    <rect x="56" y="75" width="16" height="12" rx="3"/>
+    <rect x="81" y="75" width="16" height="12" rx="3"/>
+  </g>
+</svg>

@@ -1,0 +1,12 @@
+{
+  "name": "hkdf-rattle",
+  "version": "0.1.0",
+  "description": "Use the proved SHA-256 subset of RustCrypto hkdf in Rattle and check callers against RFC 5869.",
+  "author": {
+    "name": "jiayaoqijia",
+    "url": "https://github.com/jiayaoqijia"
+  },
+  "license": "GPL-3.0-only",
+  "homepage": "https://github.com/jiayaoqijia/hkdf-rattle",
+  "repository": "https://github.com/jiayaoqijia/hkdf-rattle"
+}

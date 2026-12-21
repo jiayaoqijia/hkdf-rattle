@@ -1,0 +1,27 @@
+-- Copyright 2026 The hkdf-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.hkdf.specs.Rfc use Bytes, block, stream
+from native.List use length, length-take, length-append, length-take_of_le, take, take-append, take_left,
+    take_of_length-le, take-take
+from std.List use ◌++◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- Only the prefix up to the end of this block matters. The suffix is arbitrary.
+pub wrote : (old new digest suffix : Bytes) (i : ℕ) →
+    i ≤ length old → length digest ≡ 32 → length new ≡ length old →
+    new ≡ take i old ++ (take (length old - i) digest ++ suffix) →
+    take (i + 32) new ≡ take i old ++ take (length old - i) digest
+wrote old new digest suffix i within size same value =
+    let before = take i old in
+    let part = take (length old - i) digest in
+    let after = part ++ suffix in
+    let m = length old - i in
+    let left = length-take_of_le i old within in
+    let right : length after ≡ m = omega (ap length value, length-append before after) in
+    let taken : take 32 after ≡ part =
+      rw (← take_of_length-le (take 32 after) {i = m} (grind (length-take 32 after)),
+          take-take m 32 after) (grind (length-take m digest, take_left part suffix)) in
+      rw (value, take-append (i + 32) before after, take_of_length-le before {i = i + 32} (omega left),
+          left) (grind taken)

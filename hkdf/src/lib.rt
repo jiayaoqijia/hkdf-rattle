@@ -1,0 +1,181 @@
+// Copyright 2026 The hkdf-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! HKDF-SHA-256 following RFC 5869 and the interface of RustCrypto hkdf 0.13.0.
+//! Research only. No claim about timing or erasure.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use hmac_sha2::{HMAC_SHA256_CTX, HMAC_SHA256_Init, HMAC_SHA256_Update, HMAC_SHA256_Final};
+use std::marker::Model;
+
+ghost { from Rattle.hmac_sha2.types use sha256_mac-HMAC_SHA256_CTX as Context };
+
+/// An expansion requests more than 255 SHA-256 blocks.
+#[derive(Clone, Copy, Debug)]
+pub struct InvalidLength;
+
+/// The supplied pseudorandom key is shorter than 32 bytes.
+#[derive(Clone, Copy, Debug)]
+pub struct InvalidPrkLength;
+
+/// A key prepared for repeated expansion.
+#[derive(Clone, Copy)]
+pub struct Hkdf {
+    state: HMAC_SHA256_CTX,
+}
+
+impl Model for Hkdf {
+    ghost Value = { Context };
+    ghost Hkdf = { λ state. state };
+}
+
+/// The input key material may arrive in pieces.
+#[derive(Clone, Copy)]
+pub struct HkdfExtract {
+    state: HMAC_SHA256_CTX,
+}
+
+impl Model for HkdfExtract {
+    ghost Value = { Context };
+    ghost HkdfExtract = { λ state. state };
+}
+
+impl HkdfExtract {
+    /// Begin extracting with a salt, or with 32 zero bytes for None.
+    pub fn new(salt: Option<&[u8]>) -> Self
+        ensures { specs.Holds result (specs.salt_key salt) [] }
+    {
+        match salt {
+            Some(bytes) => Self { state: HMAC_SHA256_Init(bytes) },
+            None => Self { state: HMAC_SHA256_Init(&[0; 32]) },
+        }
+    }
+
+    /// Append a piece of input key material without any delimiter.
+    pub fn input_ikm(&mut self, ikm: &[u8])
+        ensures {
+            (salt prefix : List ℕ) → specs.Holds self.old salt prefix →
+              specs.Holds self.new salt (prefix ++ ikm.now)
+        }
+    {
+        HMAC_SHA256_Update(&mut self.state, ikm);
+    }
+
+    /// Finish the current extraction and prepare the resulting PRK for expansion.
+    pub fn finalize(self) -> ([u8; 32], Hkdf)
+        ensures {
+            (salt ikm : List ℕ) → specs.Holds self salt ikm →
+              (result.0 ≡ specs.extract salt ikm) × specs.Ready result.1 result.0
+        }
+    {
+        let prk = HMAC_SHA256_Final(&self.state);
+        (prk, Hkdf { state: HMAC_SHA256_Init(&prk) })
+    }
+}
+
+impl Hkdf {
+    /// Return both the 32-byte pseudorandom key and the expansion context.
+    pub fn extract(salt: Option<&[u8]>, ikm: &[u8]) -> ([u8; 32], Self)
+        ensures { (result.0 ≡ specs.extract (specs.salt_key salt) ikm.now) × specs.Ready result.1 result.0 }
+    {
+        let mut ctx = HkdfExtract::new(salt);
+        ctx.input_ikm(ikm);
+        ctx.finalize()
+    }
+
+    /// Extract a fresh key and retain its prepared HMAC state.
+    pub fn new(salt: Option<&[u8]>, ikm: &[u8]) -> Self
+        ensures { specs.Ready result (specs.extract (specs.salt_key salt) ikm.now) }
+    {
+        Self::extract(salt, ikm).1
+    }
+
+    /// Skip extraction. The caller supplies a pseudorandom key of at least 32 bytes.
+    pub fn from_prk(prk: &[u8]) -> Result<Self, InvalidPrkLength>
+        ensures short { length prk.now < 32 → result ≡ Err (record {}) }
+        ensures accepted { 32 ≤ length prk.now → (c : _) × (result ≡ Ok c) × specs.Ready c prk.now }
+    {
+        if prk.len() < 32 {
+            return Err(InvalidPrkLength);
+        }
+        Ok(Self { state: HMAC_SHA256_Init(prk) })
+    }
+}
+
+/// Each part continues the same HMAC message. No temporary concatenation.
+fn absorb(ctx: &mut HMAC_SHA256_CTX, parts: &[&[u8]])
+    ensures {
+        (key prefix : List ℕ) → specs.Holds ctx.old key prefix →
+          specs.Holds ctx.new key (prefix ++ specs.join parts.now)
+    }
+{
+    for part in parts {
+        HMAC_SHA256_Update(ctx, *part);
+    }
+}
+
+fn next(start: &HMAC_SHA256_CTX, previous: &[u8], parts: &[&[u8]], counter: u8) -> [u8; 32]
+    ensures {
+        (key : List ℕ) → specs.Ready start.now key →
+          result ≡ specs.extract key ((previous.now ++ specs.join parts.now) ++ [ counter ])
+    }
+{
+    let mut ctx = *start;
+    HMAC_SHA256_Update(&mut ctx, previous);
+    absorb(&mut ctx, parts);
+    HMAC_SHA256_Update(&mut ctx, &[counter]);
+    HMAC_SHA256_Final(&ctx)
+}
+
+/// Write as much of the block as fits at this offset.
+fn write(out: &mut [u8], at: usize, digest: &[u8; 32])
+    requires { at ≤ length out.old }
+    ensures {
+        take (at + 32) out.new ≡ take at out.old ++ take (length out.old - at) digest.now
+    }
+{
+    let tail = out.split_at_mut(at).1;
+    let n = tail.len().min(32);
+    tail.split_at_mut(n).0.copy_from_slice(digest.split_at(n).0);
+}
+
+impl Hkdf {
+    /// Treat the parts as one byte string. If okm exceeds 8,160 bytes it stays untouched.
+    pub fn expand_multi_info(&self, info: &[&[u8]], okm: &mut [u8]) -> Result<(), InvalidLength>
+        ensures refused { specs.maximum < length okm.old → (result ≡ Err (record {})) × (okm.new ≡ okm.old) }
+        ensures fits { length okm.old ≤ specs.maximum → result ≡ Ok tt }
+        ensures bytes {
+            length okm.old ≤ specs.maximum → (key : List ℕ) → specs.Ready self.now key →
+              okm.new ≡ specs.expand key (specs.join info.now) (length okm.old)
+        }
+    {
+        if okm.len() > 8160 {
+            return Err(InvalidLength);
+        }
+        let mut previous = [0; 32];
+        // T(0) has no bytes. Every later iteration consumes a full previous digest.
+        let mut used = 0;
+        let mut i = 0;
+        while 32 * i < okm.len() {
+            previous = next(&self.state, previous.split_at(used).0, info, (i + 1) as u8);
+            write(okm, 32 * i, &previous);
+            used = 32;
+            i += 1;
+        }
+        Ok(())
+    }
+
+    /// Expand for one context string. If okm exceeds 8,160 bytes it stays untouched.
+    pub fn expand(&self, info: &[u8], okm: &mut [u8]) -> Result<(), InvalidLength>
+        ensures refused { specs.maximum < length okm.old → (result ≡ Err (record {})) × (okm.new ≡ okm.old) }
+        ensures fits { length okm.old ≤ specs.maximum → result ≡ Ok tt }
+        ensures bytes {
+            length okm.old ≤ specs.maximum → (key : List ℕ) → specs.Ready self.now key →
+              okm.new ≡ specs.expand key info.now (length okm.old)
+        }
+    {
+        self.expand_multi_info(&[info], okm)
+    }
+}

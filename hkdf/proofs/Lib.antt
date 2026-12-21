@@ -1,0 +1,83 @@
+-- Copyright 2026 The hkdf-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.hkdf.crate.needs use impl-HkdfExtract-new-returns-goal, write-returns-goal
+from Rattle.hkdf.specs.Lemmas use wrote
+from Rattle.hkdf.crate.needs use impl-Hkdf-2-expand_multi_info-loop-i-init-goal,
+    impl-Hkdf-2-expand_multi_info-loop-i-preserved-goal, impl-Hkdf-2-expand_multi_info-returns-clause-bytes-goal
+from Rattle.hkdf.specs use extract, Bytes, Holds, Ready, join
+from Rattle.hkdf.specs.Rfc use block, stream
+from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌≤◌, ◌/◌
+from native.List use length, take, take-append, replicate, take-nil, length-append, length-drop, take-take, take_of_length-le
+from std.List use append-nil, append_assoc, [], ◌++◌, ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from std.Logic use inl, inr
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+
+pub impl-HkdfExtract-new-returns {𝓁} : impl-HkdfExtract-new-returns-goal {𝓁}
+unfolding replicate
+impl-HkdfExtract-new-returns known =
+    elim known.match-salt.branch [
+      | inl way ↦ rw (way.value-is, way.in-Some.is) way.HMAC_SHA256_Init.ensures.value
+      | inr way ↦ rw (way.value-is, way.in-None.is) way.HMAC_SHA256_Init-in-None.ensures.value
+    ]
+
+pub write-returns {𝓁} : write-returns-goal {𝓁}
+write-returns known =
+    let i = known.args.at in
+    let old = known.args.out.old in
+    let digest = known.args.digest.now in
+    let rest : known.len.result ≡ length old - i =
+      known.len.ensures.value ∙ ap length known.split_at_mut-tail.ensures.rest ∙ length-drop i old in
+    let bytes : take known.min-n.result digest ≡ take (length old - i) digest =
+      rw (known.min-n.ensures.value, rest, ← take-take (length old - i) 32 digest,
+          take_of_length-le digest {i = 32} (omega known.ranges.digest-length)) refl in
+      wrote old known.args.out.new digest known.split_at_mut.result.1.new i
+        known.requires known.ranges.digest-length known.ranges.out-last_length
+        (rw (known.end-out, known.split_at_mut-tail.ensures.writes_back, known.end-value-field-0,
+             known.split_at_mut-tail.ensures.front, known.end-tail, known.split_at_mut.ensures.writes_back,
+             known.end-value.0, known.copy_from_slice.ensures.value, known.split_at.ensures.front, bytes) refl)
+
+pub impl-Hkdf-2-expand_multi_info-loop-i-init {𝓁} : impl-Hkdf-2-expand_multi_info-loop-i-init-goal {𝓁}
+unfolding block stream take
+impl-Hkdf-2-expand_multi_info-loop-i-init known =
+    (omega, omega, λ key ready. (refl, refl, sym (take-nil (length known.args.okm.old))))
+
+pub impl-Hkdf-2-expand_multi_info-loop-i-preserved {𝓁} : impl-Hkdf-2-expand_multi_info-loop-i-preserved-goal {𝓁}
+unfolding block stream
+impl-Hkdf-2-expand_multi_info-loop-i-preserved known =
+    let i = known.loop-i.i in
+    let n = length known.loop-i.okm in
+    let info = join known.args.info.now in
+    let digest = known.next-previous.result in
+    let enough : 32 * i ≤ n = omega (known.loop-i-test.is, known.len-2.ensures.value) in
+    let up : known.i.result ≡ suc i = omega known.i.is in
+    let size = known.next-previous.range-length in
+    let same = known.borrow-write.length in
+      (omega (known.loop-i-test.is, known.len-2.ensures.value, same, up), omega size,
+        λ key ready.
+          let held = known.loop-i.invariant.2 key ready in
+          let counter : i + 1 ≡ suc i = omega in
+          let next : digest ≡ block key info (suc i) =
+            known.next-previous.ensures.value key (rw known.fields_of-self.is at ready)
+            ∙ (λ k. extract key (((known.split_at.ensures.front ∙ held.0) k ++ info) ++ [ counter k ])) in
+          let bs = stream key info i in
+          let step : 32 * suc i ≡ 32 * i + 32 = omega in
+            rw up
+              (take_of_length-le digest {i = 32} (omega size) ∙ next,
+               rw (← next, length-append bs digest) (omega (size, held.1)),
+               rw (same, step, known.write.ensures.value, held.2, ← next, take-append n bs digest, held.1) refl))
+
+pub impl-Hkdf-2-expand_multi_info-returns-clause-bytes {𝓁} : impl-Hkdf-2-expand_multi_info-returns-clause-bytes-goal {𝓁}
+impl-Hkdf-2-expand_multi_info-returns-clause-bytes known fits key ready =
+    let i = known.loop-i.i in
+    let n = length known.loop-i.okm in
+    let over : n ≤ 32 * i = omega (known.loop-i-test.is, known.len-2.ensures.value) in
+    let count : (n + 31) / 32 ≡ i = grind (over, known.loop-i.invariant.0) in
+      rw (known.end-okm, ← known.loop-i.okm-keeps_length, count)
+        (sym (take_of_length-le known.loop-i.okm over) ∙ (known.loop-i.invariant.2 key ready).2)

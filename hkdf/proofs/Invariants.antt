@@ -1,0 +1,32 @@
+-- Copyright 2026 The hkdf-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.hkdf.crate.given use absorb-given, impl-Hkdf-2-expand_multi_info-given
+from Rattle.hkdf.specs use Bytes, Holds, Ready, block, join, stream
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from native.List use length, take
+from std.List use ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub absorb {𝓁} : absorb-given {𝓁, _}
+absorb = record {
+  loop-part = λ now.
+    (key prefix : Bytes) → Holds now.args.ctx.old key prefix →
+      (seen : Bytes) × (seen ++ join now.part-iterator ≡ prefix ++ join now.parts.now) × Holds now.ctx.old key seen;
+}
+
+abbrev pub impl-Hkdf-2-expand_multi_info {𝓁} : impl-Hkdf-2-expand_multi_info-given {𝓁, _}
+impl-Hkdf-2-expand_multi_info = record {
+  loop-i = λ now.
+    let n = length now.okm.old in
+    let info = join now.info.now in
+      (32 * now.i ≤ n + 31) × (now.used ≤ length now.previous)
+      × ((key : Bytes) → Ready now.self.now key →
+          (take now.used now.previous ≡ block key info now.i)
+          × (length (stream key info now.i) ≡ 32 * now.i)
+          × (take (32 * now.i) now.okm.old ≡ take n (stream key info now.i)));
+  loop-i-measure = λ now. length now.okm - 32 * now.i;
+}
